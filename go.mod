@@ -1,6 +1,6 @@
 module github.com/stolostron/discovery
 
-go 1.26.7
+go 1.26.9
 
 require (
 	github.com/gin-gonic/gin v1.9.1
