@@ -20,6 +20,7 @@ package main
 
 import (
 	"context"
+	"crypto/fips140"
 	"crypto/tls"
 	"flag"
 	"fmt"
@@ -161,16 +162,33 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Get TLS configuration from OpenShift APIServer profile
-	tlsProfile, err := ocm.GetAPIServerTLSProfile(ctx, uncachedClient)
-	if err != nil || tlsProfile == nil {
-		setupLog.Error(err, "unable to get APIServer TLS profile, using default Intermediate profile")
-		tlsProfile = configv1.TLSProfiles[configv1.TLSProfileIntermediateType]
+	// Resolve groups only when the effective OpenShift feature-gate state is known.
+	tlsGroupPreferencesEnabled, gateErr := ocm.GetTLSGroupPreferencesEnabled(ctx, uncachedClient)
+	if gateErr != nil {
+		setupLog.Info("unable to determine TLSGroupPreferences state; using Go TLS group defaults", "error", gateErr)
+	} else if !tlsGroupPreferencesEnabled {
+		setupLog.Info("TLSGroupPreferences is disabled; using Go TLS group defaults")
+	}
+
+	// Read the TLS profile independently so a profile read failure preserves the
+	// existing Intermediate TLS version and cipher fallback.
+	tlsProfile, profileSelected, profileErr := ocm.GetAPIServerTLSProfile(ctx, uncachedClient)
+	profileAvailable := profileErr == nil && tlsProfile != nil
+	if !profileAvailable {
+		setupLog.Error(profileErr, "unable to get APIServer TLS profile, using Intermediate TLS version and cipher defaults with Go TLS group defaults")
+		tlsProfile = ocm.DefaultAPIServerTLSProfile()
 	}
 
 	minTLSVersion := ocm.ConvertTLSVersion(tlsProfile.MinTLSVersion)
 	cipherSuites := ocm.ConvertCipherSuites(tlsProfile.Ciphers)
-	setupLog.Info("Configuring webhook server TLS", "minTLSVersion", tlsProfile.MinTLSVersion, "numericValue", minTLSVersion, "cipherCount", len(cipherSuites))
+	fipsEnabled := fips140.Enabled()
+	tlsGroups := ocm.TLSGroupsForWebhook(tlsProfile, profileSelected, profileAvailable, tlsGroupPreferencesEnabled)
+	curvePreferences, err := ocm.ConvertTLSGroups(tlsGroups, fipsEnabled)
+	if err != nil {
+		setupLog.Error(err, "unable to configure webhook TLS groups", "fipsEnabled", fipsEnabled, "configuredGroupCount", len(tlsGroups))
+		os.Exit(1)
+	}
+	setupLog.Info("Configuring webhook server TLS", "minTLSVersion", tlsProfile.MinTLSVersion, "numericValue", minTLSVersion, "cipherCount", len(cipherSuites), "groupCount", len(curvePreferences), "fipsEnabled", fipsEnabled)
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme: scheme,
@@ -181,6 +199,10 @@ func main() {
 			Port: 9443,
 			TLSOpts: []func(*tls.Config){func(config *tls.Config) {
 				config.MinVersion = minTLSVersion
+				// An omitted or unavailable groups field preserves Go's defaults.
+				if len(curvePreferences) > 0 {
+					config.CurvePreferences = curvePreferences
+				}
 				// Only set CipherSuites for TLS ≤ 1.2
 				// TLS 1.3 cipher suites are managed automatically by Go
 				if minTLSVersion < tls.VersionTLS13 && len(cipherSuites) > 0 {

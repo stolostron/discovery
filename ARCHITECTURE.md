@@ -26,12 +26,13 @@ It is deployed as part of MultiCluster Engine (MCE), typically in the
 
 | Path | Purpose |
 |------|---------|
-| `main.go` | Entrypoint: manager setup, scheme registration, webhook bootstrap, dynamic Secret watch. |
+| `main.go` | Entrypoint: manager setup, scheme registration, webhook bootstrap and startup TLS configuration from `APIServer/cluster` plus `FeatureGate/cluster` status for `ClusterVersion/version`, dynamic Secret watch. |
 | `api/v1/`, `api/v1alpha1/` | `DiscoveryConfig` and `DiscoveredCluster` CRD types (`v1` is the storage version; both are served, with no conversion webhook since the schemas are compatible). |
 | `controllers/` | `discoveryconfig_controller.go` (polls OCM, syncs `DiscoveredCluster`s), `discoveredcluster_controller.go` (status + auto-import), `managedcluster_controller.go` (syncs managed-cluster state back onto `DiscoveredCluster`s). |
-| `pkg/ocm/` | OCM API integration: `auth/` (OAuth2 token retrieval), `subscription/` (accounts_mgmt client), `cluster/` (clusters_mgmt client), `tls_util.go` (webhook TLS profile). |
+| `pkg/ocm/` | OCM API integration: `auth/` (OAuth2 token retrieval), `subscription/` (accounts_mgmt client), `cluster/` (clusters_mgmt client), `tls_util.go` (webhook TLS profile retrieval and group conversion). |
 | `util/` | Shared annotation/label constants, reconcile-interval defaults. |
 | `config/` | Kustomize manifests: `crd/`, `default/`, `manager/`, `rbac/`, `samples/`, `scorecard/`. |
+| `docs/TLSGroupPreferences.md` | Webhook TLS profile/group behavior, FIPS handling, API history, and feature-gated integration validation. |
 | `bundle/` | OLM bundle (CSV, CRDs, NetworkPolicies, scorecard tests). |
 | `build/` | Alternate Dockerfiles for Prow/RHTAP/Konflux and test-image builds. |
 | `testserver/` | Standalone mock OCM server used in KinD/e2e tests. |
@@ -95,7 +96,8 @@ reconcile rather than cached. `ocmBaseURL`/`authBaseURL` annotations on
 - **controller-runtime**, **k8s.io** client libraries.
 - **open-cluster-management.io/api** — `ManagedCluster`, `Placement`, `ManagedClusterSetBinding`, addon APIs — the primary integration point with the broader OCM ecosystem.
 - **`stolostron/klusterlet-addon-controller`** — `KlusterletAddonConfig` for legacy addon bootstrapping on auto-imported clusters.
-- **`openshift/api`** — `APIServer` CR, used to configure webhook server TLS to match cluster-wide crypto policy.
+- **`openshift/api`** — `APIServer`, `FeatureGate`, and `ClusterVersion` config APIs, used to resolve startup webhook TLS settings and gate status.
+- Webhook group mapping, FIPS filtering, startup behavior, and feature-gated integration validation are documented in [`docs/TLSGroupPreferences.md`](docs/TLSGroupPreferences.md).
 - Consumed/orchestrated by `multiclusterhub-operator` (ACM) and `backplane-operator` (MCE), which install this operator's CSV/manifests as part of their bundles.
 - The ACM cluster-import controller (external) consumes the auto-import `Secret` this operator creates to complete the klusterlet registration handshake.
 
@@ -106,4 +108,4 @@ reconcile rather than cached. `ocmBaseURL`/`authBaseURL` annotations on
 - **Fail-closed on credential loss**: any unrecoverable auth failure wipes all `DiscoveredCluster`s in the affected namespace.
 - **Annotation-driven state machine**: a "previously-auto-imported" annotation prevents import/deletion thrash between controllers.
 - **Versioning/branching**: `COMPONENT_VERSION` tracks the MCE release; long-lived `backplane-X.Y` release branches mirror MCE release lines.
-- **Security posture**: default-deny NetworkPolicy bundle, non-root/no-privilege-escalation security context, dynamic TLS profile compliance for the admission webhook.
+- **Security posture**: default-deny NetworkPolicy bundle, non-root/no-privilege-escalation security context, and startup TLS profile configuration for the admission webhook. APIServer profile or FeatureGate changes require a discovery-operator restart.

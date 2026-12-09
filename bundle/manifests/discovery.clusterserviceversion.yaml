@@ -160,6 +160,13 @@ spec:
           - list
           - watch
         - apiGroups:
+          - config.openshift.io
+          resources:
+          - clusterversions
+          - featuregates
+          verbs:
+          - get
+        - apiGroups:
           - discovery.open-cluster-management.io
           resources:
           - discoveredclusters
