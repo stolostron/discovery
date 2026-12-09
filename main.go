@@ -185,7 +185,7 @@ func main() {
 	tlsGroups := ocm.TLSGroupsForWebhook(tlsProfile, profileSelected, profileAvailable, tlsGroupPreferencesEnabled)
 	curvePreferences, err := ocm.ConvertTLSGroups(tlsGroups, fipsEnabled)
 	if err != nil {
-		setupLog.Error(err, "unable to configure webhook TLS groups")
+		setupLog.Error(err, "unable to configure webhook TLS groups", "fipsEnabled", fipsEnabled, "configuredGroupCount", len(tlsGroups))
 		os.Exit(1)
 	}
 	setupLog.Info("Configuring webhook server TLS", "minTLSVersion", tlsProfile.MinTLSVersion, "numericValue", minTLSVersion, "cipherCount", len(cipherSuites), "groupCount", len(curvePreferences), "fipsEnabled", fipsEnabled)

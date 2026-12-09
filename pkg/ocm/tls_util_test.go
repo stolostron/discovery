@@ -345,7 +345,7 @@ func TestGetTLSGroupPreferencesEnabled(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("GetTLSGroupPreferencesEnabled() error = %v, wantErr %v", err, tt.wantErr)
 			}
-			if err == nil && got != tt.wantEnabled {
+			if got != tt.wantEnabled {
 				t.Errorf("GetTLSGroupPreferencesEnabled() = %v, want %v", got, tt.wantEnabled)
 			}
 		})
@@ -399,12 +399,6 @@ func TestTLSGroupsForWebhook(t *testing.T) {
 			profileAvailable: true,
 		},
 		{
-			name:             "unknown gate keeps Go defaults",
-			profile:          customProfile,
-			profileSelected:  true,
-			profileAvailable: true,
-		},
-		{
 			name:            "profile read failure keeps Go defaults",
 			profile:         DefaultAPIServerTLSProfile(),
 			gateEnabled:     true,
@@ -419,6 +413,33 @@ func TestTLSGroupsForWebhook(t *testing.T) {
 				t.Errorf("TLSGroupsForWebhook() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestTLSGroupsForWebhookUnknownGate(t *testing.T) {
+	clusterVersion := &configv1.ClusterVersion{
+		ObjectMeta: metav1.ObjectMeta{Name: "version"},
+		Status:     configv1.ClusterVersionStatus{Desired: configv1.Release{Version: "4.20.1"}},
+	}
+	featureGate := featureGateWithVersions(featureGateDetails(
+		"4.19.0",
+		[]configv1.FeatureGateName{tlsGroupPreferencesFeatureGate},
+		nil,
+	))
+	cl := newConfigFakeClient(t, clusterVersion, featureGate)
+
+	gateEnabled, err := GetTLSGroupPreferencesEnabled(context.Background(), cl)
+	if err == nil {
+		t.Fatal("GetTLSGroupPreferencesEnabled() error = nil, want unknown gate state error")
+	}
+	if gateEnabled {
+		t.Fatal("GetTLSGroupPreferencesEnabled() = true on error, want false")
+	}
+
+	profile := &configv1.TLSProfileSpec{Groups: []configv1.TLSGroup{configv1.TLSGroupSecP256r1}}
+	got := TLSGroupsForWebhook(profile, true, true, gateEnabled)
+	if got != nil {
+		t.Errorf("TLSGroupsForWebhook() = %v, want nil for unknown gate state", got)
 	}
 }
 

@@ -47,11 +47,24 @@ In FIPS mode, the filter follows the current P-curve-only allowlist in
 [`openshift/library-go/pkg/crypto/tls_fips.go`](https://github.com/openshift/library-go/blob/master/pkg/crypto/tls_fips.go):
 only NIST P-256, P-384, and P-521 remain. This intentionally excludes X25519
 and all hybrid groups, including the two NIST-curve/ML-KEM hybrids, matching the
-policy consumed by OpenShift components using the production OpenSSL FIPS
-backend. The implementation uses Go's `crypto/fips140.Enabled()` to identify
-FIPS mode. The production RHTAP Dockerfile builds with `CGO_ENABLED=1` and
-`GOEXPERIMENT=strictfipsruntime`; the FIPS behavior still needs validation with
-that production builder/runtime.
+policy used by OpenShift components with the production OpenSSL FIPS backend.
+The implementation uses Go's `crypto/fips140.Enabled()` to identify FIPS mode,
+as does the OpenShift `library-go` helper. That code-level match does not replace
+validation of this component's production builder and runtime.
+
+## FIPS runtime validation
+
+Build the image through the production RHTAP pipeline (`CGO_ENABLED=1` and
+`GOEXPERIMENT=strictfipsruntime`) and deploy it on a non-production FIPS-enabled
+cluster with `TLSGroupPreferences` enabled. Configure a custom profile with
+`X25519` and `secp256r1`, then restart discovery-operator. Confirm its startup
+log reports `fipsEnabled=true` and `groupCount=1`, that a P-256 handshake
+succeeds, and that a client offering only X25519 is rejected. Next configure an
+X25519-only profile and restart; startup should exit with the “none are
+supported” error, and the error log should report `fipsEnabled=true` and
+`configuredGroupCount=1`. On a non-FIPS cluster, the mixed profile should report
+`fipsEnabled=false` and retain both groups. The `strictfipsruntime` production
+build and these runtime checks remain unverified locally.
 
 ## API and feature-gate history
 
