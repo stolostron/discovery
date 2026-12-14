@@ -99,6 +99,13 @@ var _ = Describe("Discoveryconfig controller", func() {
 				})).Should(Succeed())
 			})
 
+			mockDiscoveredCluster = func() ([]discovery.DiscoveredCluster, error) {
+				return []discovery.DiscoveredCluster{
+					mockCluster410,
+					mockCluster411,
+				}, nil
+			}
+
 			By("By creating a new DiscoveryConfig", func() {
 				Expect(k8sClient.Create(ctx, &discovery.DiscoveryConfig{
 					ObjectMeta: metav1.ObjectMeta{
@@ -111,13 +118,6 @@ var _ = Describe("Discoveryconfig controller", func() {
 					},
 				})).Should(Succeed())
 			})
-
-			mockDiscoveredCluster = func() ([]discovery.DiscoveredCluster, error) {
-				return []discovery.DiscoveredCluster{
-					mockCluster410,
-					mockCluster411,
-				}, nil
-			}
 
 			By("By checking 2 discovered clusters have been created", func() {
 				Eventually(func() (int, error) {
@@ -201,13 +201,6 @@ var _ = Describe("Discoveryconfig controller", func() {
 				})).Should(Succeed())
 			})
 
-			mockDiscoveredCluster = func() ([]discovery.DiscoveredCluster, error) {
-				return []discovery.DiscoveredCluster{
-					mockCluster410,
-					mockCluster411,
-				}, nil
-			}
-
 			By("By checking no discovered clusters have been created", func() {
 				Eventually(func() (int, error) {
 					return countDiscoveredClusters(TestDiscoveryNamespace)
@@ -254,20 +247,8 @@ var _ = Describe("Discoveryconfig controller", func() {
 				})).Should(Succeed())
 			})
 
-			By("Creating a DiscoveryConfig", func() {
-				Expect(k8sClient.Create(ctx, &discovery.DiscoveryConfig{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      TestDiscoveryConfigName,
-						Namespace: noChangeNamespace,
-					},
-					Spec: discovery.DiscoveryConfigSpec{
-						Credential: noChangeSecretName,
-						Filters:    discovery.Filter{LastActive: 7},
-					},
-				})).Should(Succeed())
-			})
-
-			// Return 150 clusters to exercise the check at 100 (happy path: no change detected)
+			// Install the mock before creating the DiscoveryConfig, since creation
+			// immediately queues reconciliation and may run before the next step.
 			mockDiscoveredCluster = func() ([]discovery.DiscoveredCluster, error) {
 				clusters := make([]discovery.DiscoveredCluster, 150)
 				for i := 0; i < 150; i++ {
@@ -289,6 +270,18 @@ var _ = Describe("Discoveryconfig controller", func() {
 				return clusters, nil
 			}
 
+			By("Creating a DiscoveryConfig", func() {
+				Expect(k8sClient.Create(ctx, &discovery.DiscoveryConfig{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      TestDiscoveryConfigName,
+						Namespace: noChangeNamespace,
+					},
+					Spec: discovery.DiscoveryConfigSpec{
+						Credential: noChangeSecretName,
+						Filters:    discovery.Filter{LastActive: 7},
+					},
+				})).Should(Succeed())
+			})
 			By("Verifying all 150 clusters are created (secret check passed at 100)", func() {
 				Eventually(func() (int, error) {
 					return countDiscoveredClusters(noChangeNamespace)
