@@ -1,7 +1,7 @@
 # Copyright Contributors to the Open Cluster Management project
 
 # Build the manager binary
-FROM golang:1.26 as builder
+FROM golang:1.27 as builder
 
 WORKDIR /workspace
 
